@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta
 from html import escape
 from pathlib import Path
+from shutil import copy
 from zoneinfo import ZoneInfo
 
 from collectors import deerfield, vernon
@@ -26,6 +27,7 @@ PAGE = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="apple-mobile-web-app-title" content="Kids Events">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Kids Events</title>
 <style>
 body { font-family: -apple-system, sans-serif; font-size: 18px;
@@ -129,6 +131,7 @@ def main():
 
     OUTPUT.parent.mkdir(exist_ok=True)
     OUTPUT.write_text(page, encoding="utf-8")
+    copy(Path(__file__).parent / "apple-touch-icon.png", OUTPUT.parent)
 
     count = sum(len(cards) for cards in sections.values())
     print(f"Built page with {count} children's events.")
