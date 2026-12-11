@@ -29,32 +29,41 @@ PAGE = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="apple-mobile-web-app-title" content="Kids Events">
+<meta name="theme-color" content="#2a4a8c">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Kids Events</title>
 <style>
+:root { color-scheme: dark; }
+html { background: #2a4a8c; }
 body { font-family: -apple-system, sans-serif; font-size: 18px;
-       background: #f4f6f8; color: #1d1d1f; margin: 0 auto;
+       background: transparent; color: #f6f7ff; margin: 0 auto;
        max-width: 640px; padding: 12px; }
-h1 { font-size: 1.6rem; }
-h2 { font-size: 1.3rem; margin-top: 28px; }
-.card { background: #fff; border-radius: 12px; padding: 14px;
-        margin-bottom: 12px; }
-.when { font-weight: bold; color: #0a5c99; }
+body::before { content: ""; position: fixed; inset: 0; z-index: -1;
+               background: url("background.jpg") center top / cover
+                           no-repeat; }
+h1 { font-size: 1.6rem; text-shadow: 0 2px 6px rgba(0, 0, 0, .7); }
+h2 { font-size: 1.3rem; margin-top: 28px; color: #ffe27a;
+     text-shadow: 0 2px 6px rgba(0, 0, 0, .7); }
+.card { background: rgba(14, 24, 58, .82); border: 1px solid #4a64a8;
+        border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+.when { font-weight: bold; color: #a6d8ff; }
 .title { font-size: 1.15rem; font-weight: bold; margin: 4px 0; }
-.small { color: #555; font-size: 0.95rem; }
+.small { color: #cdd5ee; font-size: 0.95rem; }
+p.small { text-shadow: 0 1px 4px rgba(0, 0, 0, .8); }
 a.button { display: inline-block; margin-top: 10px; padding: 12px 18px;
-           background: #0a5c99; color: #fff; border-radius: 8px;
+           background: #2f80d8; color: #fff; border-radius: 8px;
            text-decoration: none; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-a.button.alt { background: #fff; color: #0a5c99; border: 2px solid #0a5c99; }
+a.button.alt { background: transparent; color: #b9deff;
+               border: 2px solid #7cc4ff; }
 label.pick { display: flex; align-items: center; gap: 10px; margin-top: 12px;
              font-size: 1rem; }
 label.pick input { width: 26px; height: 26px; }
-#bar { position: sticky; bottom: 0; background: #fff; padding: 10px;
-       border-top: 1px solid #ccc; text-align: center; }
+#bar { position: sticky; bottom: 0; background: rgba(10, 18, 46, .95);
+       padding: 10px; border-top: 1px solid #4a64a8; text-align: center; }
 #bar button { font-size: 1.05rem; padding: 14px 20px; border: 0;
-              border-radius: 8px; background: #0a5c99; color: #fff; }
-#bar button:disabled { background: #9bb; }
+              border-radius: 8px; background: #2f80d8; color: #fff; }
+#bar button:disabled { background: #34456e; color: #98a4c4; }
 </style>
 </head>
 <body>
@@ -254,6 +263,7 @@ def main():
     OUTPUT.parent.mkdir(exist_ok=True)
     OUTPUT.write_text(page, encoding="utf-8")
     copy(Path(__file__).parent / "apple-touch-icon.png", OUTPUT.parent)
+    copy(Path(__file__).parent / "background.jpg", OUTPUT.parent)
 
     count = sum(len(cards) for cards in sections.values())
     print(f"Built page with {count} children's events.")
