@@ -1,9 +1,10 @@
 """Build a phone-friendly page of children's library events."""
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from html import escape
 from pathlib import Path
-from shutil import copy
+from shutil import copy, rmtree
+import re
 from zoneinfo import ZoneInfo
 
 from collectors import deerfield, vernon
@@ -20,6 +21,7 @@ KID_AGES = {
 }
 
 OUTPUT = Path(__file__).parent / "site" / "index.html"
+CAL_DIR = OUTPUT.parent / "cal"
 
 PAGE = """<!doctype html>
 <html lang="en">
@@ -43,15 +45,127 @@ h2 { font-size: 1.3rem; margin-top: 28px; }
 a.button { display: inline-block; margin-top: 10px; padding: 12px 18px;
            background: #0a5c99; color: #fff; border-radius: 8px;
            text-decoration: none; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+a.button.alt { background: #fff; color: #0a5c99; border: 2px solid #0a5c99; }
+label.pick { display: flex; align-items: center; gap: 10px; margin-top: 12px;
+             font-size: 1rem; }
+label.pick input { width: 26px; height: 26px; }
+#bar { position: sticky; bottom: 0; background: #fff; padding: 10px;
+       border-top: 1px solid #ccc; text-align: center; }
+#bar button { font-size: 1.05rem; padding: 14px 20px; border: 0;
+              border-radius: 8px; background: #0a5c99; color: #fff; }
+#bar button:disabled { background: #9bb; }
 </style>
 </head>
 <body>
 <h1>Kids Library Events</h1>
 <p class="small">Updated __UPDATED__</p>
 __CONTENT__
+<div id="bar">
+<button id="addAll" disabled>Add checked to Calendar</button>
+</div>
+<script>
+const boxes = [...document.querySelectorAll(".pick-box")];
+const btn = document.getElementById("addAll");
+const KEY = "kidsEventsPicks";
+let saved = [];
+try { saved = JSON.parse(localStorage.getItem(KEY) || "[]"); } catch (e) {}
+boxes.forEach(b => { b.checked = saved.includes(b.value); });
+
+function refresh() {
+  const n = boxes.filter(b => b.checked).length;
+  btn.disabled = n === 0;
+  btn.textContent = n ? "Add " + n + " checked to Calendar"
+                       : "Add checked to Calendar";
+  try {
+    localStorage.setItem(KEY, JSON.stringify(
+      boxes.filter(b => b.checked).map(b => b.value)));
+  } catch (e) {}
+}
+boxes.forEach(b => b.addEventListener("change", refresh));
+refresh();
+
+btn.addEventListener("click", async () => {
+  const parts = [];
+  for (const b of boxes.filter(b => b.checked)) {
+    const text = await (await fetch(b.value)).text();
+    const m = text.match(/BEGIN:VEVENT[\\s\\S]*END:VEVENT/);
+    if (m) parts.push(m[0]);
+  }
+  const ics = "BEGIN:VCALENDAR\\r\\nVERSION:2.0\\r\\nPRODID:-//Kids Events//EN\\r\\n"
+    + parts.join("\\r\\n") + "\\r\\nEND:VCALENDAR\\r\\n";
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([ics], {type: "text/calendar"}));
+  link.download = "kids-events.ics";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+});
+</script>
 </body>
 </html>
 """
+
+
+def ics_escape(text):
+    text = str(text).replace("\\", "\\\\").replace(";", "\\;")
+    text = text.replace(",", "\\,")
+    return text.replace("\r", "").replace("\n", "\\n")
+
+
+def fold(line):
+    """Calendar files must wrap lines longer than 75 bytes."""
+    out = []
+    while len(line.encode("utf-8")) > 74:
+        cut = 74
+        while len(line[:cut].encode("utf-8")) > 74:
+            cut -= 1
+        out.append(line[:cut])
+        line = " " + line[cut:]
+    out.append(line)
+    return "\r\n".join(out)
+
+
+def make_ics(event, start):
+    """Build one calendar entry with a reminder 1 day before."""
+    try:
+        end = datetime.fromisoformat(event["end_time"])
+        if end <= start:
+            raise ValueError
+    except (TypeError, ValueError):
+        end = start + timedelta(hours=1)
+
+    uid = re.sub(r"[^A-Za-z0-9]", "", event["library"] + event["event_id"])
+    place = ", ".join([event["library"]] + list(event.get("venue") or []))
+    link = event.get("event_url") or ""
+    details = (event.get("description") or "") + ("\n" + link if link else "")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+    lines = [
+        "BEGIN:VEVENT",
+        f"UID:{uid}@kidsevents",
+        f"DTSTAMP:{stamp}",
+        f"DTSTART:{start.strftime('%Y%m%dT%H%M%S')}",
+        f"DTEND:{end.strftime('%Y%m%dT%H%M%S')}",
+        f"SUMMARY:{ics_escape(event['title'])}",
+        f"LOCATION:{ics_escape(place)}",
+        f"DESCRIPTION:{ics_escape(details)}",
+        "BEGIN:VALARM",
+        "ACTION:DISPLAY",
+        f"DESCRIPTION:{ics_escape(event['title'])}",
+        "TRIGGER:-P1D",
+        "END:VALARM",
+        "END:VEVENT",
+    ]
+    return uid, "\r\n".join(fold(line) for line in lines)
+
+
+def write_ics(uid, body):
+    CAL_DIR.mkdir(parents=True, exist_ok=True)
+    text = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Kids Events//EN\r\n"
+    text += body + "\r\nEND:VCALENDAR\r\n"
+    (CAL_DIR / f"{uid}.ics").write_text(text, encoding="utf-8", newline="")
+    return f"cal/{uid}.ics"
 
 
 def needs_signup(event):
@@ -69,9 +183,13 @@ def make_card(event, start):
         label = "Details and sign up"
         note = '<div class="small">Registration required</div>'
 
+    uid, body = make_ics(event, start)
+    ics_path = write_ics(uid, body)
+
     button = ""
     if link:
-        button = f'<a class="button" href="{escape(link)}">{label}</a>'
+        button = f'<a class="button" href="{escape(link)}">{label}</a> '
+    button += f'<a class="button alt" href="{ics_path}">Add to calendar</a>'
 
     return (
         '<div class="card">'
@@ -79,7 +197,9 @@ def make_card(event, start):
         f'<div class="title">{escape(event["title"])}</div>'
         f'<div class="small">{escape(event["library"])}</div>'
         f'<div class="small">{escape(event.get("description") or "")}</div>'
-        f'{note}{button}</div>'
+        f'{note}<div class="row">{button}</div>'
+        '<label class="pick"><input type="checkbox" class="pick-box" '
+        f'value="{ics_path}"> I am interested</label></div>'
     )
 
 
@@ -96,6 +216,8 @@ def main():
         events += collector.collect_events(
             days=COLLECTION_DAYS, start_date=today
         )
+
+    rmtree(CAL_DIR, ignore_errors=True)
 
     sections = {"Today": [], "This weekend": [], "Coming up": []}
 
